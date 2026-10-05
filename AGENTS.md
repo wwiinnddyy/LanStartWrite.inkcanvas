@@ -1020,6 +1020,24 @@ flatpak 32 MiB（沙箱内自检 `/app/bin/lanstartwrite` 与 apphost 均可执�
 容器装包、落位条数与缺库清单都与 x64 一致）。所以一次完整跑的 Release 上是**七件**资产 ——
 setup、两份 deb、两份 AppImage、flatpak、玲珑 —— 不再是五件。
 
+## Critical: PPT 联动（2026-10-05）
+
+细节、接入契约与探针命令见 docs/PPT_LINK.md。
+
+- 公共接口在 src/LanStartWrite.Presentation.Contracts，不依赖 UI、Dusk 或 Office。
+  档位值 BuiltIn=0 / PowerLink=1 / Pptmon=2 不可改；外置模式没有适配器时返回 NotImplemented，
+  **不能回退成 COM**。新项目通过 SlideShowLinkProviders.Register 注册工厂。
+- 全应用只有一套状态监听与控制队列（SlideShowWatcher + SlideShowLinkRunner）。
+  适配器在独立 STA 线程上创建、调用、释放；不要在窗口里另开 COM 轮询。
+- 跟随批注听宿主的完整快照，按 **DeckId + SlideID** 管墨迹。文稿页码和放映序号是两件事；
+  范围 / 自定义放映跳页要映射，Next / Previous 交给宿主管动画步骤。
+- Office 集合 Item 要允许方法访问；Office 的受限 HWND 使用可选 PIA 读取。
+  WPS 主要成员走晚绑定，不能要求对象支持微软的 IID。
+- Jalium 的 Window **不在 HwndSource.FromHwnd 表里**。放映的原生消息钩子使用
+  NativeWindowMessageHook（SetWindowSubclass），关闭窗口必须拆；不要改回一个永远装不上的钩子。
+- 批注记忆存于本机 PresentationInk，临时文件原子替换；损坏文件保留原件。
+  未保存课件不写持久存档，激光笔不进文档，读回后清撤销栈。
+
 ## Jalium.UI Framework Reference
 
 ### What is Jalium.UI?

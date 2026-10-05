@@ -122,6 +122,8 @@ public partial class SettingsWindow : Window
         UpdateSaveStatus();
 
         AppPreferences.Changed += Synchronize;
+        SlideShowStatus.Changed += UpdateSlideShowStatus;
+        UpdateSlideShowStatus(SlideShowStatus.Current);
         AppPreferences.SaveStatusChanged += UpdateSaveStatus;
         FluentThemeManager.Changed += OnThemeChanged;
         SystemSettingsChanged += (_, _) => FluentThemeManager.RefreshSystemTheme();
@@ -138,6 +140,7 @@ public partial class SettingsWindow : Window
         Closed += (_, _) =>
         {
             AppPreferences.Changed -= Synchronize;
+            SlideShowStatus.Changed -= UpdateSlideShowStatus;
             AppPreferences.SaveStatusChanged -= UpdateSaveStatus;
             FluentThemeManager.Changed -= OnThemeChanged;
             InkTipOptions.Changed -= OnTipOptionsChanged;
@@ -614,6 +617,13 @@ public partial class SettingsWindow : Window
         // 下拉里那一项的可用态：没实现的档**照旧能选**（用户要能看见它存在），
         // 但选中之后底下会写明"这一档还没接上"。而把它**藏起来**会让用户
         // 以为这个产品没有这个选项 —— 与"选它然后说清楚为什么"相比更让人困惑。
+    }
+
+    private void UpdateSlideShowStatus(SlideShowLinkReport report)
+    {
+        SlideShowConnectionText.Text = report.IsLive
+            ? $"{report.HostName} · 第 {report.CurrentSlide} / {report.SlideCount} 页 · {Path.GetFileName(report.DeckId)}"
+            : report.Detail;
     }
 
     /// <summary>

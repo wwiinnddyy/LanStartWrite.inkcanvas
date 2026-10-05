@@ -91,6 +91,7 @@ public abstract class PagedCanvasWindow : Window
 
     /// <summary>"第三功能"那颗钮上一次是不是可用的 —— 防止基类每次刷页码都把它改回去。</summary>
     private bool _addPageEnabled = true;
+    private string _addPageAccessibleName = "新建页面";
     private TextBlock _pageNumberText = null!;
 
     private Drag _drag;
@@ -234,8 +235,8 @@ public abstract class PagedCanvasWindow : Window
         _inkHost.Children.Add(_adorner);
 
         _pageNumberText.MouseLeftButtonUp += (_, _) => ToggleThumbnailMenu();
-        _previousPageButton.Click += (_, _) => ActivateRelativePage(-1);
-        _nextPageButton.Click += (_, _) => ActivateRelativePage(1);
+        _previousPageButton.Click += (_, _) => OnRelativePageRequested(-1);
+        _nextPageButton.Click += (_, _) => OnRelativePageRequested(1);
         _addPageButton.Click += (_, _) => OnAddPageRequested();
 
         ApplyPageBackdrops();
@@ -429,6 +430,7 @@ public abstract class PagedCanvasWindow : Window
 
             var card = new Button
             {
+                IsEnabled = CanNavigateToPage(pageIndex),
                 Content = content,
                 Width = 192,
                 Height = 128,
@@ -440,7 +442,7 @@ public abstract class PagedCanvasWindow : Window
             card.SetResourceReference(Control.BackgroundProperty, "SubtleFillColorTransparentBrush");
             card.Click += (_, _) =>
             {
-                ActivatePage(pageIndex);
+                OnPageRequested(pageIndex);
                 _thumbnailPopup.IsOpen = false;
             };
             AutomationProperties.SetName(card, $"第 {pageIndex + 1} 页，共 {pageCount} 页");
@@ -489,13 +491,49 @@ public abstract class PagedCanvasWindow : Window
 
     private void ActivateRelativePage(int offset) => ActivatePage(_activePageIndex + offset);
 
+    protected virtual void OnRelativePageRequested(int offset) => ActivateRelativePage(offset);
+    protected virtual void OnPageRequested(int index) => ActivatePage(index);
+    protected virtual bool CanNavigateToPage(int index) => true;
+    protected virtual void OnPageActivatedCore() { }
+    protected virtual void OnPageControlUpdated() { }
+
+    /// <summary>Atomically remap page objects, retaining each surviving page's document and history.</summary>
+    protected bool ReplacePages(IReadOnlyList<CanvasPage> pages, int activeIndex)
+    {
+        if (pages.Count == 0 || activeIndex < 0 || activeIndex >= pages.Count) return false;
+        if (_drag != Drag.None || _gestures.IsActive || _surface.History.HasOpenBatch) return false;
+        ClearSelection();
+        ResetTransientState();
+        var previous = _surface;
+        previous.DetachFrom(_inkHost);
+        UnsubscribeSurface(previous);
+        var kept = new HashSet<CanvasPage>(pages);
+        foreach (var page in _pages)
+            if (!kept.Contains(page)) page.Surface.Dispose();
+        _pages.Clear();
+        _pages.AddRange(pages);
+        _activePageIndex = activeIndex;
+        _surface = _pages[activeIndex].Surface;
+        _surface.AttachTo(_inkHost, 0);
+        SubscribeSurface(_surface);
+        ApplyPageBackdrops();
+        UpdatePageControl();
+        if (_thumbnailPopup.IsOpen) RebuildThumbnailCards();
+        UpdateThumbnailSelection();
+        ScrollToActiveThumbnail();
+        OnPageActivatedCore();
+        ActivePageChanged?.Invoke();
+        HistoryStateChanged?.Invoke();
+        return true;
+    }
+
     /// <summary>
     /// 跳到第 <paramref name="index"/> 页（<b>0 基</b>）。给派生类与探针用。
     /// </summary>
     /// <remarks>
     /// <b>越界与"正在拖拽"都静默不动</b>，与私有的 <see cref="ActivatePage"/> 同一套判据 ——
     /// 这里是同一个方法的公开入口，所以两类原因合成一句话：<b>换一个动作叫"点了没反应"</b>，
-    /// 而它在界面���看不出任何区别。真要区分就得在返回值上区分，而那一层现在没人用。
+    /// 而它在界面上看不出任何区别。真要区分就得在返回值上区分，而那一层现在没人用。
     /// </para>
     /// </remarks>
     protected void GoToPage(int index) => ActivatePage(index);
@@ -557,6 +595,7 @@ public abstract class PagedCanvasWindow : Window
         UpdatePageControl();
         UpdateThumbnailSelection();
         ScrollToActiveThumbnail();
+        OnPageActivatedCore();
         ActivePageChanged?.Invoke();
         HistoryStateChanged?.Invoke();
     }
@@ -582,6 +621,7 @@ public abstract class PagedCanvasWindow : Window
         UpdatePageControl();
         UpdateThumbnailSelection();
         ScrollToActiveThumbnail();
+        OnPageActivatedCore();
         ActivePageChanged?.Invoke();
         HistoryStateChanged?.Invoke();
     }
@@ -603,7 +643,7 @@ public abstract class PagedCanvasWindow : Window
     {
         var pageNumber = _activePageIndex + 1;
         var pageCount = _pages.Count;
-        _pageNumberText.Text = $"{pageNumber} / {pageCount}";
+        _pageNumberText.Text = pageCount == 0 ? "0 / 0" : $"{pageNumber} / {pageCount}";
         _previousPageButton.IsEnabled = _activePageIndex > 0;
         _nextPageButton.IsEnabled = _activePageIndex < pageCount - 1;
         // 那颗钮的可用态由派生类定（白板是"新建一页"、放映是"退出"），
@@ -612,7 +652,14 @@ public abstract class PagedCanvasWindow : Window
         AutomationProperties.SetName(_previousPageButton, "上一页");
         AutomationProperties.SetName(_pageNumberText, $"第 {pageNumber} 页，共 {pageCount} 页");
         AutomationProperties.SetName(_nextPageButton, "下一页");
-        AutomationProperties.SetName(_addPageButton, "新建页面");
+        AutomationProperties.SetName(_addPageButton, _addPageAccessibleName);
+        OnPageControlUpdated();
+    }
+
+    protected void RefreshPageControl()
+    {
+        UpdatePageControl();
+        for (var i = 0; i < _thumbnailCards.Count; i++) _thumbnailCards[i].IsEnabled = CanNavigateToPage(i);
     }
 
     /// <summary>
@@ -628,7 +675,11 @@ public abstract class PagedCanvasWindow : Window
     {
         _addPageEnabled = enabled;
         _addPageButton.IsEnabled = enabled;
-        if (!string.IsNullOrEmpty(accessibleName)) AutomationProperties.SetName(_addPageButton, accessibleName);
+        if (!string.IsNullOrEmpty(accessibleName))
+        {
+            _addPageAccessibleName = accessibleName;
+            AutomationProperties.SetName(_addPageButton, accessibleName);
+        }
     }
 
     private void SubscribeSurface(CanvasSurface surface)

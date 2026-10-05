@@ -213,6 +213,10 @@ internal sealed record PreferenceSnapshot
     /// </remarks>
     public SlideShowLinkMode SlideShowLinkMode { get; init; } = SlideShowLinkMode.BuiltIn;
 
+    public bool SlideShowAutoFollow { get; init; } = true;
+    public bool SlideShowRememberInk { get; init; } = true;
+    public bool SlideShowShowInkInMouseMode { get; init; } = true;
+
     /// <summary>
     /// 工具栏上有哪些按钮、按什么顺序、各自带什么数据。
     /// <para>

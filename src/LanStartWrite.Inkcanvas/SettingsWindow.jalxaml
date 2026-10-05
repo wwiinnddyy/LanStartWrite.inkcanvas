@@ -312,6 +312,15 @@
                                 <Border Style="{StaticResource SettingsCardStyle}">
                                     <fluent:FluentSettingsRow StackAtWidth="420">
                                         <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="放映状态" Style="{StaticResource BodyTextBlockStyle}" />
+                                            <TextBlock x:Name="SlideShowConnectionText" TextWrapping="Wrap"
+                                                       Style="{StaticResource HelperTextStyle}" />
+                                        </StackPanel>
+                                    </fluent:FluentSettingsRow>
+                                </Border>
+                                <Border Style="{StaticResource SettingsCardStyle}">
+                                    <fluent:FluentSettingsRow StackAtWidth="420">
+                                        <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="预览放映时的批注样式" Style="{StaticResource BodyTextBlockStyle}" />
                                             <TextBlock x:Name="SlideShowPreviewHintText" Style="{StaticResource HelperTextStyle}" Margin="0,4,0,0" />
                                         </StackPanel>

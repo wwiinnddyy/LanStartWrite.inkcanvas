@@ -23,6 +23,8 @@ namespace LanStartWrite.Inkcanvas.Slideshow;
 /// </remarks>
 internal sealed class SlideShowPage : CanvasPage
 {
+    internal string SlideId { get; init; } = "";
+    internal bool Dirty { get; set; }
     /// <summary>这一页的幻灯片画面。宿主没渲染出来时是 null，控制器画"还没准备好"。</summary>
     internal FrameworkElement? Slide { get; set; }
 

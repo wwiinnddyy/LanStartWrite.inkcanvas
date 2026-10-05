@@ -5,8 +5,10 @@ using Jalium.UI;
 using Jalium.UI.Automation;
 using Jalium.UI.Controls;
 using Jalium.UI.Input;
+using Jalium.UI.Interop;
 using Jalium.UI.Media;
 using LanStartWrite.Inkcanvas.Diagnostics;
+using LanStartWrite.Inkcanvas.Slideshow;
 
 namespace LanStartWrite.Inkcanvas;
 
@@ -318,6 +320,7 @@ public partial class AnnotationToolbarWindow : Window
         Closed += (_, _) =>
         {
             _isClosing = true;
+            _slideShowActivationHook?.Dispose();
             EndTouchDrag(DragHandle);
             ToolbarTools.LayoutChanged -= SyncToolControls;
             ToolbarTools.SelectionChanged -= OnToolSelectionChanged;
@@ -339,6 +342,7 @@ public partial class AnnotationToolbarWindow : Window
             // 而是一直占着那台设备。不显式收，整个进程退出会把设备带着一起挂住，
             // 下次别的应用打开它会拿到"设备被占用"。
             DisposeDocumentCamera();
+            _slideShow?.Close();
         };
 
         SyncToolControls();
@@ -1164,18 +1168,22 @@ public partial class AnnotationToolbarWindow : Window
         }
 
         EnsureSlideShow();
+        _slideShow!.BeginPreview();
         CanvasSceneState.Active = CanvasScene.Slideshow;
     }
 
     private void EnsureSlideShow()
     {
         if (_slideShow is not null) return;
-        _slideShow = new SlideShowWindow();
-        // 联动方式按偏好接上（内置那档是 COM，别的档占位）——
-        // 换档要重建这个窗口，因为**换一档就是换一套联动实现**，
-        // 而旧那套持有的 COM 引用必须先放掉（否则就是每换一次漏一份）。
-        _slideShow.UseLink(AppPreferences.Current.SlideShowLinkMode);
+        _slideShow = new SlideShowWindow(new SyntheticSlideThumbnails(), SlideShowMemoryForProbe);
+        // 状态和控制都由同一个监听器提供，窗口不另建 COM 连接。
+        _slideShow.CommandHandler = command => SlideShowCommandHandler?.Invoke(command)
+            ?? Task.FromResult(SlideShowCommandResult.Failure("尚未连接到放映。"));
         _slideShow.HistoryStateChanged += OnHistoryStateChanged;
+        _slideShow.ActivePageChanged += () =>
+        {
+            if (CanvasSceneState.Active == CanvasScene.Slideshow) SyncSlideShowOverlay();
+        };
         // 左下角那颗「退出」回到批注栏切场景 —— 窗口自己不去改 CanvasSceneState，
         // 因为"进/出放映"这件事只有批注栏这一个决策点（ApplyToolbarHosting 也在那儿）。
         // 两处各切一次的后果是场景跳两跳，而中间那一跳用户看得见。
@@ -1219,12 +1227,12 @@ public partial class AnnotationToolbarWindow : Window
             _slideShow.Show();
         }
 
-        _slideShow.SyncPollingWithScene();
-        // 放映那一块是**沉浸式**：批注栏贴整块屏的下缘，不留任务栏那道缝。
-        ToolbarPlacement.ApplyImmersiveBottom(this);
+        EnsureSlideShowActivationHook();
 
-        // 两态，规矩与屏幕批注同源：**鼠标/选择 = 不铺墨迹面**，
-        // 只有选到笔或橡皮才把那块能写的面挂上来。
+        // 放映那一块是**沉浸式**：批注栏贴整块屏的下缘，不留任务栏那道缝。
+        SlideShowPlacement.ApplyToolbar(this, _slideShowBounds);
+
+        // 只有笔或橡皮接收墨迹输入；鼠标模式可按偏好保留可见的逐页批注。
         // 而左下角那个页面控制器**两态都在** —— 它不在墨迹面里，关掉面不会带走它。
         var tool = ToolbarTools.Selected;
         var writing = tool is not null && tool.Kind is ToolbarToolKind.Pen or ToolbarToolKind.Eraser;
@@ -1260,12 +1268,35 @@ public partial class AnnotationToolbarWindow : Window
     private void ConcealSlideShow()
     {
         if (_slideShow is null) return;
+        _slideShow.FlushMemoryForProbe();
         _slideShow.Hide();
         _slideShowPresented = false;
     }
 
     /// <summary>探针用：放映那个窗口（没有时 null）。</summary>
     internal SlideShowWindow? SlideShowForProbe => _slideShow;
+    internal SlideShowInkMemory? SlideShowMemoryForProbe { get; set; }
+
+    internal Func<SlideShowCommand, Task<SlideShowCommandResult>>? SlideShowCommandHandler { get; set; }
+    private SlideShowBounds? _slideShowBounds;
+    private NativeWindowMessageHook? _slideShowActivationHook;
+    private void EnsureSlideShowActivationHook()
+    {
+        if (_slideShowActivationHook?.Installed == true || !OperatingSystem.IsWindows() || Handle == IntPtr.Zero) return;
+        _slideShowActivationHook = new NativeWindowMessageHook(Handle, SlideShowActivationHook);
+    }
+    private IntPtr SlideShowActivationHook(IntPtr hwnd, int message, IntPtr wparam, IntPtr lparam, ref bool handled)
+    {
+        if (message == 0x0021 && CanvasSceneState.Active == CanvasScene.Slideshow)
+        { handled = true; return new IntPtr(3); }
+        return IntPtr.Zero;
+    }
+    internal void ApplySlideShowReport(SlideShowLinkReport report)
+    {
+        _slideShowBounds = report.Bounds;
+        _slideShow?.ApplyReport(report);
+        if (report.IsLive && CanvasSceneState.Active == CanvasScene.Slideshow) SyncSlideShowOverlay();
+    }
 
     /// <summary>
     /// <b>自动</b>进放映：检测到宿主那边开始放映了。
@@ -1599,7 +1630,7 @@ public partial class AnnotationToolbarWindow : Window
         // **离开放映时必须摆回去** —— 只在进放映时摆的话，用户从放映切到白板，
         // 批注栏会留在屏底，而白板那一档该有的是工作区居中；那个错位很显眼，
         // 而且不会有任何报错（坐标都是合法数字）。
-        if (CanvasSceneState.Active == CanvasScene.Slideshow) ToolbarPlacement.ApplyImmersiveBottom(this);
+        if (CanvasSceneState.Active == CanvasScene.Slideshow) SlideShowPlacement.ApplyToolbar(this, _slideShowBounds);
         else ToolbarPlacement.Apply(this);
     }
 

@@ -88,6 +88,8 @@ internal static class Program
         if (_pendingPdfPath is { } pdf) window.BeginStartupPdf(pdf);
 
         var exitCode = app.Run();
+        slideShowWatcher.Dispose();
+        Slideshow.SlideShowInkMemory.Shared.FlushAsync().GetAwaiter().GetResult();
         AppPreferences.Flush();
         Environment.Exit(exitCode);
     }

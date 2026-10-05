@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>1.0.0</Version>
+    <Description>Presentation integration contracts for LanStartWrite, Power Link and pptmon. No UI or COM dependencies.</Description>
+  </PropertyGroup>
+</Project>

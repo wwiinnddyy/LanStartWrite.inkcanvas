@@ -32,6 +32,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\LanStartWrite.Presentation.Contracts\LanStartWrite.Presentation.Contracts.csproj" />
     <PackageReference Include="Jalium.UI" Version="26.10.9" />
     <!-- 闭源 SDK：单个混淆过的 Dusk.dll，来自 ../dusk-feed（见 NuGet.config）。 -->
     <PackageReference Include="Dusk" Version="1.0.3" />
