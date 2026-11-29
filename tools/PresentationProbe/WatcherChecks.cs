@@ -148,7 +148,7 @@ internal static partial class Program
             var decks = _lease.Own(_app.Presentations);
             _deck = _lease.Own(decks.Add(Microsoft.Office.Core.MsoTriState.msoTrue));
             var slides = _lease.Own(_deck.Slides);
-            _lease.Own(slides.Add(1, Microsoft.Office.Interop.PowerPoint.PpSlideLayout.ppLayoutBlank));
+            for (var i = 1; i <= 3; i++) _lease.Own(slides.Add(i, Microsoft.Office.Interop.PowerPoint.PpSlideLayout.ppLayoutBlank));
             var settings = _lease.Own(_deck.SlideShowSettings);
             var show = _lease.Own(settings.Run());
             _view = _lease.Own(show.View);
@@ -161,7 +161,76 @@ internal static partial class Program
             try { if (_app.Presentations.Count == 0) _app.Quit(); } catch (System.Runtime.InteropServices.COMException) { }
             _lease.Dispose();
         }
+        internal void GoTo(int slide) => _view.GotoSlide(slide);
+        internal void End() => _view.Exit();
     }
+
+    private static int CheckBuiltinWatcherUi()
+    {
+        if (Process.GetProcessesByName("POWERPNT").Length > 0)
+        { Console.WriteLine("SKIP: Existing user presentations are left alone."); return 0; }
+        using var office = new OfficeHost();
+        var render = RenderContext.GetOrCreateCurrent(RenderBackend.Auto);
+        render.DefaultRenderingEngine = RenderingEngine.Impeller;
+        Jalium.UI.Markup.ThemeLoader.Initialize();
+        var app = new Application();
+        AppPreferences.Initialize(Path.Combine(TestDirectory, "builtin-preferences.json"));
+        FluentTheme.Initialize(app);
+        AppPreferences.Update(AppPreferences.Current with { SlideShowLinkMode = SlideShowLinkMode.BuiltIn });
+        var toolbar = new AnnotationToolbarWindow
+        {
+            ShowActivated = false, ShowInTaskbar = false,
+            SlideShowMemoryForProbe = new(Path.Combine(TestDirectory, "builtin-ink")),
+        };
+        app.MainWindow = toolbar;
+        toolbar.Show();
+        using var watcher = new SlideShowWatcher(toolbar);
+        var steps = new Queue<(Func<bool> Ready, Action Check)>();
+        var elapsed = Stopwatch.StartNew();
+        steps.Enqueue((() => toolbar.SlideShowForProbe is { IsPreview: false } && SlideShowStatus.Current.IsLive, () =>
+        {
+            Check(CanvasSceneState.Active == CanvasScene.Slideshow && SlideShowStatus.Current.HostName == "PowerPoint",
+                "The built-in COM adapter on its production STA worker actually enters the live scene");
+            toolbar.SlideShowForProbe!.Surface.Document.Commit(Ink());
+            office.GoTo(2);
+        }));
+        steps.Enqueue((() => toolbar.SlideShowForProbe?.ActivePageIndex == 1, () =>
+        {
+            Check(SlideShowStatus.Current.CurrentSlide == 2 && toolbar.SlideShowForProbe!.Surface.Document.Count == 0,
+                "An actual external Office page change reaches the live canvas");
+            ((Button)toolbar.SlideShowForProbe!.FindName("PreviousPageButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        }));
+        steps.Enqueue((() => toolbar.SlideShowForProbe?.ActivePageIndex == 0, () =>
+        {
+            Check(toolbar.SlideShowForProbe!.Surface.Document.Count == 1,
+                "The built-in command queue changes the actual Office page and restores that page's ink");
+            office.End();
+        }));
+        steps.Enqueue((() => CanvasSceneState.Active != CanvasScene.Slideshow, () =>
+        {
+            Check(SlideShowStatus.Current.Availability == SlideShowAvailability.NotPresenting,
+                "Actual Office slideshow termination dismisses the live annotation scene");
+            watcher.Dispose();
+            toolbar.Close();
+            Console.WriteLine($"PASS: {_checks} checks including the real built-in COM-to-UI path.");
+            app.Shutdown(0);
+        }));
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            try
+            {
+                if (elapsed.Elapsed > TimeSpan.FromSeconds(20))
+                    throw new TimeoutException($"Built-in stage {steps.Count}: {SlideShowStatus.Current.Availability} {SlideShowStatus.Current.Detail}");
+                if (steps.Count > 0 && steps.Peek().Ready()) steps.Dequeue().Check();
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); timer.Stop(); watcher.Dispose(); toolbar.Close(); app.Shutdown(1); }
+        };
+        watcher.Start();
+        timer.Start();
+        return app.Run();
+    }
+
 
     private sealed class MutableAdapter(SlideShowLinkReport report) : ISlideShowLink
     {

@@ -18,6 +18,7 @@ internal sealed class SlideShowWatcher : IDisposable
     private bool _autoFollow;
     private bool _providerChanged;
     private SlideShowLinkReport _report = new(SlideShowAvailability.Unknown, "正在连接演示程序。");
+    private string _lastStatusLogged = "";
 
     internal SlideShowWatcher(AnnotationToolbarWindow toolbar)
     {
@@ -29,7 +30,12 @@ internal sealed class SlideShowWatcher : IDisposable
         _timer.Tick += (_, _) => Tick();
     }
 
-    internal void Start() { _timer.Start(); _ = _toolbar.Dispatcher.BeginInvoke(() => Tick()); }
+    internal void Start()
+    {
+        AppLog.Write("放映", $"监听已启动，模式={AppPreferences.Current.SlideShowLinkMode}，自动跟随={AppPreferences.Current.SlideShowAutoFollow}，程序={AppContext.BaseDirectory}");
+        _timer.Start();
+        _ = _toolbar.Dispatcher.BeginInvoke(() => Tick());
+    }
     private void OnToolbarClosed(object? sender, EventArgs e) => Dispose();
     private void OnProvidersChanged() => _providerChanged = true;
 
@@ -89,6 +95,12 @@ internal sealed class SlideShowWatcher : IDisposable
     private void Publish(SlideShowLinkReport report)
     {
         _report = report;
+        var status = $"{report.Availability}: {report.Detail}";
+        if (status != _lastStatusLogged)
+        {
+            _lastStatusLogged = status;
+            AppLog.Write("放映", $"监听状态 {status}");
+        }
         SlideShowStatus.Update(report);
         _toolbar.ApplySlideShowReport(report);
     }

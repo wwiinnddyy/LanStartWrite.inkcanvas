@@ -1,4 +1,4 @@
-#if WINDOWS
+#if WINDOWS || WINDOWS_COM
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;

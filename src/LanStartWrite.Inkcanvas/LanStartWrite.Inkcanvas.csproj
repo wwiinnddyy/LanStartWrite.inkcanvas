@@ -31,7 +31,16 @@
     <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
   </PropertyGroup>
 
+  <!-- Rider can choose the portable TFM when its run configuration leaves PROJECT_TFM empty.
+       A portable debug build made on Windows must still contain the Windows COM implementation.
+       Explicit non-Windows runtime publishing and Linux CI keep the platform placeholder. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' and $([MSBuild]::IsOSPlatform('Windows')) and ('$(RuntimeIdentifier)' == '' or $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win')))">
+    <DefineConstants>$(DefineConstants);WINDOWS_COM</DefineConstants>
+    <IncludeWindowsCom>true</IncludeWindowsCom>
+  </PropertyGroup>
+
   <ItemGroup>
+    <AssemblyMetadata Include="BuildTargetFramework" Value="$(TargetFramework)" />
     <ProjectReference Include="..\LanStartWrite.Presentation.Contracts\LanStartWrite.Presentation.Contracts.csproj" />
     <PackageReference Include="Jalium.UI" Version="26.10.9" />
     <!-- 闭源 SDK：单个混淆过的 Dusk.dll，来自 ../dusk-feed（见 NuGet.config）。 -->
@@ -63,7 +72,9 @@
     放映批注的**内置联动**：MudTools.OfficeInterop.PowerPoint（它带着
     Microsoft.Office.Interop.PowerPoint 那套强类型 PIA）。
 
-    **只在 Windows 目标上引用**，这是硬要求而不是优化：本应用是
+    **只在 Windows 构建中引用**：Windows TFM 始终包含它；在 Windows 上
+    构建的通用 TFM（未指定非 Windows RID）也要包含它，以支持 Rider 调试。
+    本应用是
     `net10.0-windows` + `net10.0` 双目标，而 CI 的 deb / AppImage / 玲珑
     **三条 Linux 腿走的正是 `net10.0` 那一条**（见 AGENTS「安装包走 CI」那节）。
     而这份 PIA 是纯 Windows 的 COM 互操作程序集，无条件引用会让 Linux 那条腿
@@ -71,7 +82,7 @@
     非 Windows 那一半由 `Slideshow/ComSlideShowLink.Other.cs` 占位，
     它给的答复是"内置联动走 COM，只在 Windows 上可用"，而不是一个空白面板。
   -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows' or '$(IncludeWindowsCom)' == 'true'">
     <PackageReference Include="MudTools.OfficeInterop.PowerPoint" Version="2.0.9" />
   </ItemGroup>
 

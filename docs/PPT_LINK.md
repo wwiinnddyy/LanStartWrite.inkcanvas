@@ -70,18 +70,37 @@ SetWindowSubclass 安装命中与不抢激活的消息钩子，窗口关闭时�
 
 ~~~powershell
 dotnet build src/LanStartWrite.Inkcanvas/LanStartWrite.Inkcanvas.csproj -c Debug -f net10.0-windows -p:OutputPath=bin/PptVerify/
-dotnet build src/LanStartWrite.Inkcanvas/LanStartWrite.Inkcanvas.csproj -c Debug -f net10.0 -p:OutputPath=bin/PptLinuxVerify/
+dotnet build src/LanStartWrite.Inkcanvas/LanStartWrite.Inkcanvas.csproj -c Debug -f net10.0 -r linux-x64 --self-contained false -p:OutputPath=bin/PptLinuxVerify/
 dotnet build tools/PresentationProbe/PresentationProbe.csproj -c Debug -p:OutputPath=bin/PptVerify/
 .\tools\PresentationProbe\bin\PptVerify\LanStartWrite.Inkcanvas.PresentationProbe.exe --ui
 .\tools\PresentationProbe\bin\PptVerify\LanStartWrite.Inkcanvas.PresentationProbe.exe --watcher-ui
 .\tools\PresentationProbe\bin\PptVerify\LanStartWrite.Inkcanvas.PresentationProbe.exe --office-watch-ui
+.\tools\PresentationProbe\bin\PptVerify\LanStartWrite.Inkcanvas.PresentationProbe.exe --builtin-watch-ui
 dotnet build tools/SlideShowLinkProbe/SlideShowLinkProbe.csproj -c Debug -p:OutputPath=bin/OfficeVerify/
 .\tools\SlideShowLinkProbe\bin\OfficeVerify\LanStartWrite.Inkcanvas.SlideShowLinkProbe.exe
 ~~~
 
 PresentationProbe 检查非微软 IID 的对象模型、连接恢复、队列取消、存档往返、分页与界面，
 --watcher-ui 另验自动联动和原生命中测试，--office-watch-ui 使用真实 Office 窗口验证跨进程穿透。
+--builtin-watch-ui 才使用内置 COM 适配器，验证生产 STA 线程读取、真实翻页、界面切换与退出的完整链路。
 Office 探针只创建、关闭自己的临时文稿；
 已有 PowerPoint 进程时默认跳过，可用 --observe 只读现有状态。测试产物保留在探针目录的 test-state。
 
 本机未安装 WPS。WPS 分支通过替代对象模型验证，真实 WPS 版本、物理笔和触摸设备的体验仍需要真机验证。
+
+## Rider 调试目标
+
+Windows 调试配置使用 .run/LanStartWrite Windows.run.xml，明确选择 net10.0-windows。
+本机 Rider 的自动配置此前 PROJECT_TFM 为空。普通 net10.0 目标在 Windows 上构建且未指定非 Windows RID 时，
+现在也会编入 COM 实现；不能仅按 WINDOWS 预处理符号把实际运行在 Windows 的通用构建变成占位实现。
+显式发布到 linux-* 等非 Windows RID 或在 Linux CI 构建时，仍保留平台占位实现。
+启动日志记录真实程序路径、目标框架；放映日志记录监听启动和状态变化，避免“无反应”且没有诊断信息。
+
+验证 Windows 上的通用目标可以使用以下命令。TargetFrameworks 一并传入，确保探针和引用项目的
+还原图与构建目标相同；不指定 Linux RID，否则测到的是平台占位实现。
+
+~~~powershell
+dotnet restore tools/PresentationProbe/PresentationProbe.csproj -p:TargetFramework=net10.0 -p:TargetFrameworks=net10.0 --force
+dotnet build tools/PresentationProbe/PresentationProbe.csproj -c Debug -p:TargetFramework=net10.0 -p:TargetFrameworks=net10.0 -p:OutputPath=bin/PortableVerify/ --no-restore
+.\tools\PresentationProbe\bin\PortableVerify\LanStartWrite.Inkcanvas.PresentationProbe.exe --builtin-watch-ui
+~~~

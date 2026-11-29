@@ -1,4 +1,4 @@
-#if !WINDOWS
+#if !WINDOWS && !WINDOWS_COM
 namespace LanStartWrite.Inkcanvas.Slideshow;
 
 internal sealed class ComSlideShowLink : ISlideShowLink

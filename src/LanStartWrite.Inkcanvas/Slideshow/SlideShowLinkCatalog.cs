@@ -21,9 +21,16 @@ internal static class SlideShowLinkCatalog
     internal static IReadOnlyList<string> ChoiceLabels { get; } = [.. Entries.Select(e => e.Name)];
     internal static SlideShowLinkDescriptor For(SlideShowLinkMode mode) => Entries.FirstOrDefault(e => e.Mode == mode) ?? Entries[0];
 
-    internal static ISlideShowLink Create(SlideShowLinkMode mode) => mode == SlideShowLinkMode.BuiltIn
-        ? new ComSlideShowLink()
-        : SlideShowLinkProviders.Create(mode) ?? new UnavailableSlideShowLink(For(mode).Name);
+    internal static ISlideShowLink Create(SlideShowLinkMode mode)
+    {
+        if (mode != SlideShowLinkMode.BuiltIn)
+            return SlideShowLinkProviders.Create(mode) ?? new UnavailableSlideShowLink(For(mode).Name);
+#if WINDOWS || WINDOWS_COM
+        return OperatingSystem.IsWindows() ? new ComSlideShowLink() : new PlatformSlideShowLink();
+#else
+        return new ComSlideShowLink();
+#endif
+    }
 
     internal static void BuildModeSettings(SlideShowLinkMode mode, StackPanel target, Action onModeChanged)
     {
@@ -82,5 +89,13 @@ internal sealed class UnavailableSlideShowLink(string name) : ISlideShowLink
     public string DisplayName => name;
     public SlideShowLinkReport Probe() => new(SlideShowAvailability.NotImplemented, $"{name} 适配器尚未安装，请选择内置联动。");
     public SlideShowCommandResult Execute(SlideShowCommand command) => SlideShowCommandResult.Failure($"{name} 适配器尚未安装。");
+    public void Dispose() { }
+}
+
+internal sealed class PlatformSlideShowLink : ISlideShowLink
+{
+    public string DisplayName => "内置联动";
+    public SlideShowLinkReport Probe() => new(SlideShowAvailability.HostUnreachable, "内置联动仅支持 Windows。");
+    public SlideShowCommandResult Execute(SlideShowCommand command) => SlideShowCommandResult.Failure("内置联动仅支持 Windows。");
     public void Dispose() { }
 }

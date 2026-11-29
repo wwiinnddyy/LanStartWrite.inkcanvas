@@ -1,3 +1,4 @@
+using System.Reflection;
 using Jalium.UI;
 using LanStartWrite.Inkcanvas.Diagnostics;
 using Jalium.UI.Controls;
@@ -51,6 +52,9 @@ internal static class Program
         // 渲染环境写进日志开头。用户报问题时把日志发来，第一行就是环境，
         // 不用先去设置页截图——而"截图"这一步经常就断了。
         RenderInfo.LogOnce();
+        var targetFramework = typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "BuildTargetFramework")?.Value ?? "未知";
+        AppLog.Write("启动", $"程序={AppContext.BaseDirectory}，目标={targetFramework}，系统={System.Runtime.InteropServices.RuntimeInformation.OSDescription}");
 
         // FluentJalium 装的 dictionaries 是运行时用 XamlReader 解析的，
         // 所以这一步必须排在任何 JALXAML 解析之前 —— 应用自己的页面也是。

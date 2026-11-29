@@ -10,6 +10,7 @@ using Jalium.UI.Threading;
 using LanStartWrite.Inkcanvas;
 using LanStartWrite.Inkcanvas.Slideshow;
 
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 internal static partial class Program
 {
     private static int _checks;
@@ -25,6 +26,7 @@ internal static partial class Program
             CheckMemory();
             CheckRunner().GetAwaiter().GetResult();
             CheckProviders();
+            if (args.Contains("--builtin-watch-ui")) return CheckBuiltinWatcherUi();
             if (args.Contains("--office-watch-ui")) return CheckWatcherUi(true);
             if (args.Contains("--watcher-ui")) return CheckWatcherUi();
             if (args.Contains("--ui")) return CheckUi();
